@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 from streamlit.web import cli as stcli
 import project2_수수정 as pj
+import platform
 
 # OS별 한글 폰트 자동 설정
 system_name = platform.system()
