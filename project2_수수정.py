@@ -30,18 +30,15 @@ def read_data_file(name):
         path = os.path.join(DATA, name + suffix)
         if os.path.isfile(path):
             return pd.read_excel(path, engine='openpyxl')
-
     raise ValueError('data 폴더에서 파일을 찾을 수 없습니다: ' + name + '.xlsx')
 
 def load_data():
     raw = read_data_file('pjt2_eqp_parameters')
     coord = read_data_file('pjt2_coordinate')
     thickness = read_data_file('pjt2_thickness')
-
     raw = raw.loc[raw['chA_VIR_Step_Name'] == 'Depo'].copy()
     if raw.empty:
         raise ValueError('설비 로그에 Depo 단계가 없습니다.')
-
     log = pd.DataFrame()
     log['datetime'] = pd.to_datetime(raw['datetime'])
     number = raw['chA_VIR_Recipe_Name'].str.split('_').str[3]
@@ -50,17 +47,15 @@ def load_data():
     log['RF_on'] = pd.to_numeric(raw['RF POWER ON/OFF'])
     log['TMC_pressure'] = pd.to_numeric(raw['TMC_VIR_chA_Pressure'])
     log['Gauge_pressure'] = pd.to_numeric(raw['chA_AI_Leak_Gauge_Pressure'])
-
+    
     for name, setpoint_col, sensor_col in zip(INPUTS, SETPOINTS, SENSORS):
         setting = raw[setpoint_col]
-
         if name == 'Pressure':
             # 예: "Auto 2250 0"에서 2250 추출
             setting = setting.astype(str).str.split().str[1]
-
         log['rep_' + name] = pd.to_numeric(setting)
         log['flow_' + name] = pd.to_numeric(raw[sensor_col])
-
+        
     if log.isna().any().any():
         raise ValueError('분석에 사용하는 설비 로그에 빈값이 있습니다.')
 
@@ -72,10 +67,8 @@ def load_data():
     coord.columns = coord.columns.str.strip()
     thickness.columns = thickness.columns.str.strip()
     thickness = thickness.rename(columns={'No': 'site'})
-
     waf = coord[['site', 'x', 'y']].merge(
-        thickness, on='site', how='outer', validate='one_to_one'
-    )
+        thickness, on='site', how='outer', validate='one_to_one')
     waf = waf.sort_values('site').reset_index(drop=True)
 
     if waf.isna().any().any():
@@ -87,10 +80,8 @@ def load_data():
     for run, group in log.groupby('WaferNo'):
         if run not in waf.columns:
             raise ValueError(run + '의 두께 측정값이 없습니다.')
-
         values = waf[run]
         thickness_range = values.max() - values.min()
-
         row = {
             'WaferNo': run,
             'Run_number': int(run.split('#')[1]),
@@ -99,13 +90,11 @@ def load_data():
             'Mean': values.mean(),
             'Center25': values[waf['site'].between(1, 25)].mean(),
             'Range': thickness_range,
-            'U': 100 * thickness_range / (values.max() + values.min())
-        }
+            'U': 100 * thickness_range / (values.max() + values.min())}
 
         # 증착 중 가장 자주 기록된 설정값을 대표값으로 사용
         for name in INPUTS:
             row[name] = group['rep_' + name].mode().iloc[0]
-
         rows.append(row)
 
     table = pd.DataFrame(rows).sort_values('Run_number').reset_index(drop=True)
@@ -119,8 +108,7 @@ def repeat_table(table):
 
     repeated['Repeat_count'] = groups['WaferNo'].transform('size')
     repeated['Change_from_first'] = (
-        repeated['Mean'] - groups['Mean'].transform('first')
-    )
+        repeated['Mean'] - groups['Mean'].transform('first'))
 
     return repeated.loc[repeated['Repeat_count'] >= 2].copy()
 # %% 3. 센서 시계열
@@ -131,25 +119,21 @@ def sensor_trace(log, run, name, skip_seconds):
     for parameter in INPUTS:
         setting = trace['rep_' + parameter]
         stable = stable & setting.eq(setting.mode().iloc[0])
-
+        
     trace['Phase'] = '전환 / RF OFF'
     trace.loc[trace['elapsed_s'] < skip_seconds, 'Phase'] = '시작'
     trace.loc[stable, 'Phase'] = '유지'
-
     trace['Setpoint'] = trace['rep_' + name]
     trace['Measured'] = trace['flow_' + name]
     trace['Bias'] = trace['Measured'] - trace['Setpoint']
-
     denominator = trace['Setpoint'].abs().replace(0, np.nan)
     trace['Abs_error_pct'] = 100 * trace['Bias'].abs() / denominator
 
     return trace
 
-
 def sensor_summary(trace, name, threshold):
     stable = trace.loc[trace['Phase'] == '유지']
     flag = (trace['Phase'] == '유지') & (trace['Abs_error_pct'] > threshold)
-
     gaps = trace['elapsed_s'].diff()
     normal_gap = gaps[gaps > 0].median()
     current = 0
@@ -159,7 +143,7 @@ def sensor_summary(trace, name, threshold):
         # 시간 간격이 크게 벌어지면 새 연속 구간으로 집계
         if gaps.iloc[i] > 1.5 * normal_gap:
             current = 0
-
+            
         if flag.iloc[i]:
             current += 1
             longest = max(longest, current)
@@ -174,9 +158,7 @@ def sensor_summary(trace, name, threshold):
         '유지 중 평균 편차': stable['Bias'].mean(),
         '유지 중 실측 표준편차': stable['Measured'].std(),
         '유지 중 실측 최소': stable['Measured'].min(),
-        '유지 중 실측 최대': stable['Measured'].max()
-    }
-
+        '유지 중 실측 최대': stable['Measured'].max()}
 
 def sensor_ranking(log, table, name, threshold, skip_seconds):
     rows = []
@@ -198,12 +180,8 @@ def sensor_ranking(log, table, name, threshold, skip_seconds):
 
     return rank[columns].sort_values(
         ['최장 연속 초과 횟수', '유지 중 실측 표준편차'],
-        ascending=False
-    ).reset_index(drop=True)
-
-
+        ascending=False).reset_index(drop=True)
 # %% 4. 웨이퍼 히트맵과 두께 박스플롯
-
 def heatmap_chart(waf, run, runs):
     low = waf[runs].min().min()
     high = waf[runs].max().max()
@@ -211,15 +189,11 @@ def heatmap_chart(waf, run, runs):
     if low == high:
         low -= 1
         high += 1
-
     fig, ax = plt.subplots(figsize=(3.5, 3.2))
-
     image = ax.tricontourf(
         waf['x'], waf['y'], waf[run],
         levels=np.linspace(low, high, 31),
-        cmap='coolwarm'
-    )
-
+        cmap='coolwarm')
     ax.scatter(waf['x'], waf['y'], color='black', s=3, alpha=0.5)
     ax.set_aspect('equal')
     ax.set_title(f"{run} / {waf[run].mean():.1f} Å", fontsize=10)
@@ -231,29 +205,24 @@ def heatmap_chart(waf, run, runs):
 
     return fig
 
-
 def thickness_boxplot(waf, runs, target, lower, upper):
     fig, ax = plt.subplots(figsize=(11, 4.8))
-
     data = [waf[run].to_numpy() for run in runs]
     plot = ax.boxplot(
         data,
         widths=0.55,
         patch_artist=True,
-        medianprops={'color': '#374151', 'linewidth': 1.4}
-    )
+        medianprops={'color': '#374151', 'linewidth': 1.4})
 
     for box, values in zip(plot['boxes'], data):
         outside = (values < lower) | (values > upper)
         box.set_facecolor('#F59E0B' if outside.any() else '#FDE047')
-
     ax.axhline(upper, color='tab:red', linewidth=1.2,
                label=f'Upper {upper:,.1f} Å')
     ax.axhline(target, color='#4B5563', linestyle='--', linewidth=1.2,
                label=f'Target {target:,.1f} Å')
     ax.axhline(lower, color='tab:blue', linewidth=1.2,
                label=f'Lower {lower:,.1f} Å')
-
     ax.set_xticks(range(1, len(runs) + 1))
     ax.set_xticklabels(runs, rotation=45, ha='right', fontsize=8)
     ax.set_xlabel('Wafer ID')
@@ -263,17 +232,12 @@ def thickness_boxplot(waf, runs, target, lower, upper):
     fig.tight_layout()
 
     return fig
-
-
 # %% 5. OLS 회귀분석
-
 def fit_model(table, output):
     if table['Time'].nunique() != 1:
         raise ValueError('증착 시간이 여러 수준입니다. Time을 회귀 입력에 포함해야 합니다.')
-
     x = table[INPUTS].to_numpy(dtype=float)
     y = table[output].to_numpy(dtype=float)
-
     low = x.min(axis=0)
     high = x.max(axis=0)
     center = (low + high) / 2
@@ -281,7 +245,6 @@ def fit_model(table, output):
 
     if (scale == 0).any():
         raise ValueError('실험에서 값이 변하지 않은 입력 변수가 있습니다.')
-
     z = (x - center) / scale
     design = np.column_stack([np.ones(len(y)), z])
 
@@ -290,7 +253,6 @@ def fit_model(table, output):
 
     if np.linalg.matrix_rank(design) < design.shape[1]:
         raise ValueError('현재 실험 조합으로 변수별 효과를 분리할 수 없습니다.')
-
     coef = np.linalg.lstsq(design, y, rcond=None)[0]
     fitted = design @ coef
     ss_error = np.sum((y - fitted) ** 2)
@@ -306,10 +268,8 @@ def fit_model(table, output):
 
         if np.linalg.matrix_rank(train) < train.shape[1]:
             raise ValueError('한 Run 제외 검증에서 회귀계수를 구할 수 없습니다.')
-
         beta = np.linalg.lstsq(train, y[keep], rcond=None)[0]
         loo.append(design[i] @ beta)
-
     loo = np.array(loo)
 
     return {
@@ -324,32 +284,24 @@ def fit_model(table, output):
         'details': pd.DataFrame({
             'WaferNo': table['WaferNo'],
             'Actual': y,
-            'LOO_predicted': loo
-        }),
+            'LOO_predicted': loo}),
         'effects': pd.DataFrame({
             '변수': INPUTS,
             '실험 최솟값': low,
             '실험 최댓값': high,
-            '최소→최대 예측 변화량': 2 * coef[1:]
-        })
-    }
-
+            '최소→최대 예측 변화량': 2 * coef[1:]})}
 
 def predict_model(model, candidates):
     x = candidates[INPUTS].to_numpy(dtype=float)
     z = (x - model['center']) / model['scale']
     design = np.column_stack([np.ones(len(x)), z])
-
     predicted = design @ model['coef']
     leverage = np.sum((design @ model['inverse']) * design, axis=1)
     t_value = stats.t.ppf(0.975, model['dof'])
     margin = t_value * model['sigma'] * np.sqrt(1 + leverage)
 
     return predicted, predicted - margin, predicted + margin
-
-
 # %% 6. 레시피 후보 탐색
-
 def recipe_grid(table, base, first, second, target, tolerance, u_limit):
     levels_first = np.linspace(table[first].min(), table[first].max(), 21)
     levels_second = np.linspace(table[second].min(), table[second].max(), 21)
@@ -361,7 +313,6 @@ def recipe_grid(table, base, first, second, target, tolerance, u_limit):
             row[first] = first_value
             row[second] = second_value
             rows.append(row)
-
     candidates = pd.DataFrame(rows)
 
     for output in ['Mean', 'U']:
@@ -370,29 +321,21 @@ def recipe_grid(table, base, first, second, target, tolerance, u_limit):
         candidates[output] = predicted
         candidates[output + '_low95'] = low
         candidates[output + '_high95'] = high
-
     candidates['Abs_error'] = (candidates['Mean'] - target).abs()
     keep = (
         (candidates['Abs_error'] <= tolerance)
-        & candidates['U'].between(0, u_limit)
-    )
+        & candidates['U'].between(0, u_limit))
     result = candidates.loc[keep].copy()
-
     tested = set(table[INPUTS].round(6).itertuples(index=False, name=None))
     result['조건 이력'] = [
         '실험한 조합' if row in tested else '새 조합'
-        for row in result[INPUTS].round(6).itertuples(index=False, name=None)
-    ]
+        for row in result[INPUTS].round(6).itertuples(index=False, name=None)]
 
     return result.sort_values(['U', 'Abs_error']).reset_index(drop=True)
-
-
 # %% 7. 웨이퍼 평균 두께 Cpk
-
 def capability(data, lsl, usl):
     if not np.isfinite([lsl, usl]).all() or lsl >= usl:
         raise ValueError('유한한 숫자를 입력하고 LSL < USL인지 확인하세요.')
-
     y = data.sort_values('Start')['Mean']
 
     if len(y) < 3:
@@ -400,13 +343,11 @@ def capability(data, lsl, usl):
 
     if not np.isfinite(y).all() or (y <= 0).any():
         raise ValueError('평균 두께는 0보다 큰 유한한 숫자여야 합니다.')
-
     moving_range = y.diff().abs().dropna()
     sigma = moving_range.mean() / 1.128
 
     if not np.isfinite(sigma) or sigma <= 0:
         raise ValueError('이동범위에서 유효한 표준편차를 추정할 수 없습니다.')
-
     mean = y.mean()
     cpu = (usl - mean) / (3 * sigma)
     cpl = (mean - lsl) / (3 * sigma)
@@ -417,5 +358,4 @@ def capability(data, lsl, usl):
         'sigma': sigma,
         'Cpu': cpu,
         'Cpl': cpl,
-        'Cpk': min(cpu, cpl)
-    }
+        'Cpk': min(cpu, cpl)}
