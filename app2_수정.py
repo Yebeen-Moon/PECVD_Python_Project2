@@ -8,6 +8,25 @@ from streamlit.web import cli as stcli
 import project2_수정 as pj2
 import numpy as np
 
+import os
+import matplotlib.font_manager as fm
+import platform
+
+# OS별 한글 폰트 자동 설정
+system_name = platform.system()
+
+if system_name == 'Windows':
+    plt.rc('font', family='Malgun Gothic')
+elif system_name == 'Darwin':  # macOS
+    plt.rc('font', family='AppleGothic')
+else:  # Linux (Streamlit Cloud 등)
+    font_path = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+    if os.path.exists(font_path):
+        fm.fontManager.addfont(font_path)
+    font_name = fm.FontProperties(fname=font_path).get_name()
+    plt.rcParams["font.family"] = font_name
+    plt.rc('font', family='NanumGothic')
+
 @st.cache_data
 def get_all_dataset():
     with st.spinner('데이터 세트를 구성 중입니다...'):
