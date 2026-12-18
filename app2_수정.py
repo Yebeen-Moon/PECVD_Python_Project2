@@ -8,6 +8,7 @@ from streamlit.web import cli as stcli
 import project2_수정 as pj2
 import numpy as np
 
+import matplotlib.pyplot as plt
 import os
 import matplotlib.font_manager as fm
 import platform
